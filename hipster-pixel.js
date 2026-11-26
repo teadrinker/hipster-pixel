@@ -502,6 +502,46 @@ function addRect(a, x, y,  w, h) {
 	a[i + 8] = undefined
 }
 
+function addHexagonAt(v, cx, cy, sx, sy, vert) {
+	var i = v.length
+	v.length += 15
+	if(vert) {
+		v[i    ] = cx - sx / 3   ; v[i + 1] = cy - sy / 2
+		v[i + 2] = cx + sx / 3   ; v[i + 3] = cy - sy / 2
+		v[i + 4] = cx + sx * 2/3 ; v[i + 5] = cy
+		v[i + 6] = cx + sx / 3   ; v[i + 7] = cy + sy / 2
+		v[i + 8] = cx - sx / 3   ; v[i + 9] = cy + sy / 2
+		v[i +10] = cx - sx * 2/3 ; v[i +11] = cy
+	} else {
+		v[i    ] = cx            ; v[i + 1] = cy - sy * 2/3
+		v[i + 2] = cx + sx / 2   ; v[i + 3] = cy - sy / 3
+		v[i + 4] = cx + sx / 2   ; v[i + 5] = cy + sy / 3
+		v[i + 6] = cx            ; v[i + 7] = cy + sy * 2/3
+		v[i + 8] = cx - sx / 2   ; v[i + 9] = cy + sy / 3
+		v[i +10] = cx - sx / 2   ; v[i +11] = cy - sy / 3
+	}
+	v[i +12] = v[i    ]
+	v[i +13] = v[i + 1]
+	v[i +14] = undefined
+}
+
+function hexagonContains(fx, fy, ix, iy, dx, dy, vert) {
+	var cx, cy, X, Y
+	if(vert) {
+		cx = ix + dx + 0.5
+		cy = iy + dy + 0.5 + ((((ix + dx) % 2) + 2) % 2) / 2
+		X = (fx - cx) * 1.5
+		Y = (fy - cy) * 2
+		return Math.abs(Y) <= 1 && Math.abs(X) + Math.abs(Y) / 2 <= 1
+	} else {
+		cx = ix + dx + 0.5 + ((((iy + dy) % 2) + 2) % 2) / 2
+		cy = iy + dy + 0.5
+		X = (fx - cx) * 2
+		Y = (fy - cy) * 1.5
+		return Math.abs(X) <= 1 && Math.abs(Y) + Math.abs(X) / 2 <= 1
+	}
+}
+
 var drawWidth = 300
 var drawHeight = 300
 
@@ -1129,6 +1169,106 @@ geoPixelApp = {
 				return self.getPixelAdressInternal(self, x / sx, y / sy)
 			},
 		},		
+
+
+		hexagonHoriz : {
+			init : function(self, pixelCount, aspectRatio, options) {
+				var sqrt3 = 1.732050807
+				var sqItems = Math.sqrt(pixelCount)
+				aspectRatio = Math.sqrt(aspectRatio * 2 / sqrt3)
+				self.h = Math.floor(sqItems * aspectRatio)
+				self.w = Math.floor(sqItems / aspectRatio)
+				self.sx = 1
+				self.sy = sqrt3 / 2
+			},
+			generateGridVerts : function(self) {
+				var v = []
+				for(var y = 0; y < self.h; y++) {
+					for(var x = 0; x < self.w; x++) {
+						addHexagonAt(v,	(x + 0.5 + (y % 2) / 2) * self.sx, (y + 0.5) * self.sy, self.sx, self.sy, 0)
+					}
+				}
+				return v
+			},
+			generateVerts : function(self, y, pixelData) {
+				var v = []
+				var w = self.w
+				for(var x = 0; x < w; x++) {
+					if(pixelData[x + y * w]) {
+						addHexagonAt(v,	(x + 0.5 + (y % 2) / 2) * self.sx, (y + 0.5) * self.sy, self.sx, self.sy, 0)
+					}
+				}
+				return v
+			},
+			getChunkSize : function(self) { return 1 },
+			getRowCount : function(self) { return self.h },
+			getRowLength : function(self) { return (self.w - 1) * self.sx },
+			getRow : function(self, adr) { return Math.floor(adr / self.w) },
+			getPixelAdress : function(self, x, y) {
+				var fx = x / self.sx
+				var fy = y / self.sy
+				var ix = Math.floor(fx)
+				var iy = Math.floor(fy)
+				for(var dy = -1; dy <= 1; dy++) {
+					for(var dx = -1; dx <= 1; dx++) {
+						if(hexagonContains(fx, fy, ix, iy, dx, dy, 0)) {
+							return clamp(ix + dx, 0, self.w - 1) + clamp(iy + dy, 0, self.h - 1) * self.w
+						}
+					}
+				}
+				return clamp(ix, 0, self.w - 1) + clamp(iy, 0, self.h - 1) * self.w
+			},
+		},
+		
+
+		hexagonVert : {
+			init : function(self, pixelCount, aspectRatio, options) {
+				var sqrt3 = 1.732050807
+				var sqItems = Math.sqrt(pixelCount)
+				aspectRatio = Math.sqrt(aspectRatio * sqrt3 / 2)
+				self.h = Math.floor(sqItems * aspectRatio)
+				self.w = Math.floor(sqItems / aspectRatio)
+				self.sx = sqrt3 / 2
+				self.sy = 1
+			},
+			generateGridVerts : function(self) {
+				var v = []
+				for(var y = 0; y < self.h; y++) {
+					for(var x = 0; x < self.w; x++) {
+						addHexagonAt(v,	(x + 0.5) * self.sx, (y + 0.5 + (x % 2) / 2) * self.sy, self.sx, self.sy, 1)
+					}
+				}
+				return v
+			},
+			generateVerts : function(self, y, pixelData) {
+				var v = []
+				var w = self.w
+				for(var x = 0; x < w; x++) {
+					if(pixelData[x + y * w]) {
+						addHexagonAt(v,	(x + 0.5) * self.sx, (y + 0.5 + (x % 2) / 2) * self.sy, self.sx, self.sy, 1)
+					}
+				}
+				return v
+			},
+			getChunkSize : function(self) { return 1 },
+			getRowCount : function(self) { return self.h },
+			getRowLength : function(self) { return (self.w - 1) * self.sx },
+			getRow : function(self, adr) { return Math.floor(adr / self.w) },
+			getPixelAdress : function(self, x, y) {
+				var fx = x / self.sx
+				var fy = y / self.sy
+				var ix = Math.floor(fx)
+				var iy = Math.floor(fy)
+				for(var dy = -1; dy <= 1; dy++) {
+					for(var dx = -1; dx <= 1; dx++) {
+						if(hexagonContains(fx, fy, ix, iy, dx, dy, 1)) {
+							return clamp(ix + dx, 0, self.w - 1) + clamp(iy + dy, 0, self.h - 1) * self.w
+						}
+					}
+				}
+				return clamp(ix, 0, self.w - 1) + clamp(iy, 0, self.h - 1) * self.w
+			},
+		},
 	},
 	
 	init : function(self, generatorName, rot) {
@@ -1594,7 +1734,64 @@ function gfx_drawVerts(v, drawStyle, sx, sy, ox, oy) {
 	}
 }
 
+// line width for procedural icons: scales with icon size, but is capped to
+// 1px for small icons and always kept integral to avoid antialiased strokes
+iconStrokeWidth = function(w, scale) {
+	return Math.max(1.5, Math.round(w * scale))
+}
 
+
+drawHexagonIcon = function(x, y, w, h, vert) {
+	var sqrt3 = 1.732050807
+	var iconScale = 0.84
+	var s = w / 7 * iconScale
+	var cx = x + w / 2
+	var cy = y + h / 2
+	var v = []
+	var addHexIcon = function(ccx, ccy) {
+		addHexagonAt(v, ccx, ccy, vert ? 1.5 * s : sqrt3 * s, vert ? sqrt3 * s : 1.5 * s, vert)
+	}
+	addHexIcon(cx, cy)
+	for(var k = 0; k < 6; k++) {
+		var a = (vert * 30 + k * 60) * Math.PI / 180
+		addHexIcon(cx + Math.cos(a) * s * sqrt3, cy + Math.sin(a) * s * sqrt3)
+	}
+	gfx_drawVerts(v, ['#FFFFFF', 0.9, iconStrokeWidth(w, 0.0085), '#000000', 0.08], 1, 1, 0, 0)
+	gfx_drawVerts(v, ['#FFFFFF', 0, 1, '#FFFFFF', 0.20], 1, 1, 0, 0)
+}
+
+
+
+
+var drawTypeIcon = function(x, y, w, h, kind) {
+	var fx = w / 328
+	var fy = h / 332
+	var X = function(v) { return x + v * fx }
+	var Y = function(v) { return y + v * fy }
+	var v = []
+	if(kind == 0 || kind == 2) {
+		var ax = X(162), ay = Y(47)
+		var blx = X(44), by = Y(250.5), brx = X(280)
+		v.push(ax,ay, brx,by, blx,by, ax,ay, undefined)
+	} else {
+		var sl = X(66), sr = X(260), st = Y(65), sb = Y(256)
+		v.push(sl,st, sr,st, sr,sb, sl,sb, sl,st, undefined)
+	}
+	if(kind == 1 || kind == 3) {
+		v.push(sl,st, sr,sb, undefined)
+		v.push(sr,st, sl,sb, undefined)
+	}
+	if(kind == 3) {
+		v.push(X(163), st, X(163), sb, undefined)
+		v.push(sl, Y(160.5), sr, Y(160.5), undefined)
+	}
+	if(kind == 2) {
+		v.push(ax,ay, X(162), by, undefined)
+		v.push(blx,by, X(221), Y(148.75), undefined)
+		v.push(brx,by, X(103), Y(148.75), undefined)
+	}
+	gfx_drawVerts(v, ['#FFFFFF', 1, iconStrokeWidth(w, 0.0075), '#FFFFFF', 0.18], 1, 1, 0, 0)
+}
 
 
 var renderQuality=1
@@ -1785,6 +1982,13 @@ pageSizeW = 120
 pageSizeH = 120
 pageSizeMax = 120
 
+menuScale = 120
+
+logoW = 120
+logoH = 120
+logoX = 0
+logoY = 0
+
 geoGlue = function(options) {
 		var scale = options.scale || 1
 //		var	canvas = document.getElementById(options.id), ctxt = canvas.getContext("2d");	
@@ -1843,39 +2047,59 @@ geoGlue = function(options) {
 					
 					{
 						active : F("showMenu"),
-						pos : F("[(pageSizeW - get(self,'size')[0]) / 2, pageSizeH * 0.6 - get(self,'size')[1]*1.3]"),
-						size : F("[pageSizeH * 0.2066*3.4, pageSizeH * 0.0998*3.4]"), // [2066,998]
+						pos : F("[logoX, logoY]"),
+						size : F("[logoW, logoH]"),
 						image : "hipsterPixelLogo2.png",
 					},
 					
 					{
 						active : F("showMenu"),
 						onDown : E("geoPixelApp.init(geoPixelApp, 'triangular') ; showMenu = false ; wantRepaint() ; setHashFromState()"),
-						pos : F("[pageSizeW * 0.2 - get(self,'size')[0]/2, pageSizeH * 0.7 - get(self,'size')[1]/2]"),
-						size : F("[pageSizeW * 0.2, pageSizeW * 0.2]"), //[163,166],
-						image : "TypeTri.png",
-					},
-					{
-						active : F("showMenu"),
-						onDown : E("geoPixelApp.init(geoPixelApp, 'tri24') ; showMenu = false ; wantRepaint() ; setHashFromState()"),
-						pos : F("[pageSizeW * 0.4 - get(self,'size')[0]/2, pageSizeH * 0.7 - get(self,'size')[1]/2]"),
-						size : F("[pageSizeW * 0.2, pageSizeW * 0.2]"), //[164,165],
-						image : "TypeTri24.png",
+						onDraw : E("drawTypeIcon(event.pos[0], event.pos[1], get(self,'size')[0], get(self,'size')[1], 0)"),
+						pos : F("[pageSizeW * 0.5 - menuScale * 0.184 - get(self,'size')[0]/2, pageSizeH * 0.7 - menuScale * 0.092 - get(self,'size')[1]/2]"),
+						size : F("[menuScale * 0.16, menuScale * 0.16]"),
+						image : "TypeBg.png",
 					},
 					{
 						active : F("showMenu"),
 						onDown : E("geoPixelApp.init(geoPixelApp, 'square4') ; showMenu = false ; wantRepaint() ; setHashFromState()"),
-						pos : F("[pageSizeW * 0.6 - get(self,'size')[0]/2, pageSizeH * 0.7 - get(self,'size')[1]/2]"),
-						size : F("[pageSizeW * 0.2, pageSizeW * 0.2]"), //[164,166],
-						image : "TypeSquare4.png",
-					},				
+						onDraw : E("drawTypeIcon(event.pos[0], event.pos[1], get(self,'size')[0], get(self,'size')[1], 1)"),
+						pos : F("[pageSizeW * 0.5 - get(self,'size')[0]/2, pageSizeH * 0.7 - menuScale * 0.092 - get(self,'size')[1]/2]"),
+						size : F("[menuScale * 0.16, menuScale * 0.16]"),
+						image : "TypeBg.png",
+					},
+					{
+						active : F("showMenu"),
+						onDown : E("geoPixelApp.init(geoPixelApp, 'hexagonHoriz') ; showMenu = false ; wantRepaint() ; setHashFromState()"),
+						onDraw : E("drawHexagonIcon(event.pos[0], event.pos[1], get(self,'size')[0], get(self,'size')[1], 0)"),
+						pos : F("[pageSizeW * 0.5 + menuScale * 0.184 - get(self,'size')[0]/2, pageSizeH * 0.7 - menuScale * 0.092 - get(self,'size')[1]/2]"),
+						size : F("[menuScale * 0.16, menuScale * 0.16]"),
+						image : "TypeBg.png",
+					},
+					{
+						active : F("showMenu"),
+						onDown : E("geoPixelApp.init(geoPixelApp, 'tri24') ; showMenu = false ; wantRepaint() ; setHashFromState()"),
+						onDraw : E("drawTypeIcon(event.pos[0], event.pos[1], get(self,'size')[0], get(self,'size')[1], 2)"),
+						pos : F("[pageSizeW * 0.5 - menuScale * 0.184 - get(self,'size')[0]/2, pageSizeH * 0.7 + menuScale * 0.092 - get(self,'size')[1]/2]"),
+						size : F("[menuScale * 0.16, menuScale * 0.16]"),
+						image : "TypeBg.png",
+					},
 					{
 						active : F("showMenu"),
 						onDown : E("geoPixelApp.init(geoPixelApp, 'square8', 40) ; showMenu = false ; wantRepaint() ; setHashFromState()"),
-						pos : F("[pageSizeW * 0.8 - get(self,'size')[0]/2, pageSizeH * 0.7 - get(self,'size')[1]/2]"),
-						size : F("[pageSizeW * 0.2, pageSizeW * 0.2]"), //[163,165],
-						image : "TypeSquare8.png",
+						onDraw : E("drawTypeIcon(event.pos[0], event.pos[1], get(self,'size')[0], get(self,'size')[1], 3)"),
+						pos : F("[pageSizeW * 0.5 - get(self,'size')[0]/2, pageSizeH * 0.7 + menuScale * 0.092 - get(self,'size')[1]/2]"),
+						size : F("[menuScale * 0.16, menuScale * 0.16]"),
+						image : "TypeBg.png",
 //						opacity : 0.2,
+					},
+					{
+						active : F("showMenu"),
+						onDown : E("geoPixelApp.init(geoPixelApp, 'hexagonVert') ; showMenu = false ; wantRepaint() ; setHashFromState()"),
+						onDraw : E("drawHexagonIcon(event.pos[0], event.pos[1], get(self,'size')[0], get(self,'size')[1], 1)"),
+						pos : F("[pageSizeW * 0.5 + menuScale * 0.184 - get(self,'size')[0]/2, pageSizeH * 0.7 + menuScale * 0.092 - get(self,'size')[1]/2]"),
+						size : F("[menuScale * 0.16, menuScale * 0.16]"),
+						image : "TypeBg.png",
 					},
 
 					// quality
@@ -2046,6 +2270,19 @@ geoGlue = function(options) {
 					pageSizeW = pageW * dprX
 					pageSizeH = pageH * dprY
 					pageSizeMax = Math.max(pageSizeW, pageSizeH)
+					
+					menuScale = Math.min(pageSizeW, pageSizeH)
+					
+					var btnTop = pageSizeH * 0.7 - menuScale * 0.172
+					var logoGap = menuScale * 0.04
+					logoW = Math.min(pageSizeW * 0.9, menuScale * 0.70244)
+					var maxLogoH = btnTop - logoGap * 2
+					if(logoW * 0.48306 > maxLogoH) {
+						logoW = Math.max(maxLogoH / 0.48306, 0)
+					}
+					logoH = logoW * 0.48306
+					logoX = (pageSizeW - logoW) / 2
+					logoY = Math.max(btnTop - logoGap - logoH, 0)
 					
 					geoPixelApp.setDisplaySize(geoPixelApp, canvasW, canvasH)
 					wantRepaint()
