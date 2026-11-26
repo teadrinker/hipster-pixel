@@ -1387,7 +1387,10 @@ geoPixelApp = {
 		self.shiftAccX = 0
 		self.shiftAccY = 0
 		self.layers = {}
+
+		var prevGridEnable = self.state?.layers?.[0]?.gridEnable
 		self.state = deepcopy(ST_MadMatrixApp)
+		if(prevGridEnable !== undefined) {self.state.layers[0].gridEnable = prevGridEnable}
 		
 		if(generatorName) {self.state.layers[0].generatorName = generatorName}
 		if(rot) {self.state.layers[0].rotation = rot}
