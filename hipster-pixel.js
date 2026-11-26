@@ -545,9 +545,29 @@ function hexagonContains(fx, fy, ix, iy, dx, dy, vert) {
 var drawWidth = 300
 var drawHeight = 300
 
+function shiftDataGrid(gen, data, dx, dy) {
+	var chunkSize = gen.getChunkSize(gen)
+	var w = gen.w
+	var h = gen.h
+	var newData = new Array(data.length)	
+	for(var y = 0; y < h ; y++) {
+		for(var x = 0; x < w ; x++) {
+			var nx = (x + dx + w) % w
+			var ny = (y + dy + h) % h
+			for	(var i = 0; i < chunkSize ; i++) {
+				newData[(x + y * w) * chunkSize + i] = data[(nx + ny * w) * chunkSize + i]
+			}
+		}
+	}
+	return newData
+}
+
 function int(x)		{ return x>0?Math.floor(x):Math.ceil(x)}
 
 geoPixelApp = {
+	shiftDataGrid : shiftDataGrid,
+	shiftAccX : 0,
+	shiftAccY : 0,
 	vertexGen : {
 		square : {
 			init : function(self, pixelCount, aspectRatio, options) {
@@ -1019,6 +1039,36 @@ geoPixelApp = {
 				}
 				return (ix + iy * w) * 24 + id				
 			},
+			shiftDrift : 'x',
+			shiftDriftFlipByY : true,
+			shiftData : function(self, data, dx, dy, flipX, flipY) {
+				var w = self.w
+				var h = self.h
+				var newData = new Array(data.length)
+				var odd = ((dy % 2) + 2) % 2
+				for(var y = 0; y < h ; y++) {
+					for(var x = 0; x < w ; x++) {
+						var d = (x + y * w) * 24
+						if(!odd) {
+							var s = (((x + dx + w) % w) + ((y + dy + h) % h) * w) * 24
+							for(var i = 0; i < 24; i++) newData[d + i] = data[s + i]
+						} else {
+							var ox = dx + ((dy > 0 ? 1 : 0) ^ (flipY | 0))
+							var oy = dy > 0 ? 1 : 0
+							for(var g = 0; g < 8; g++) {
+								var gx = -(1 - ((g >> 1) & 1))        // [-1, -1, 0, 0, -1, -1, 0, 0]
+								var gy = -(1 - ((g >> 2) & 1))        // [-1, -1, -1, -1, 0, 0, 0, 0]
+								var s = (((x + ox + gx + w) % w) + ((y + oy + gy + h) % h) * w) * 24
+								var src = (7 - g) * 3
+								newData[d + g * 3    ] = data[s + src    ]
+								newData[d + g * 3 + 1] = data[s + src + 1]
+								newData[d + g * 3 + 2] = data[s + src + 2]
+							}
+						}
+					}
+				}
+				return newData
+			},
 		},		
 
 		
@@ -1163,6 +1213,36 @@ geoPixelApp = {
 			getRowCount : function(self) { return self.h },
 			getRowLength : function(self) { return (self.w - 1) * self.sx },
 			getRow : function(self, adr) { return Math.floor(adr / (self.w * 4)) },
+			shiftDrift : 'x',
+			shiftDriftFlipByY : true,
+			shiftData : function(self, data, dx, dy, flipX, flipY) {
+				var w = self.w
+				var h = self.h
+				var newData = new Array(data.length)
+				var odd = ((dy % 2) + 2) % 2
+				for(var y = 0; y < h ; y++) {
+					for(var x = 0; x < w ; x++) {
+						var d = (x + y * w) * 4
+						if(!odd) {
+							var s = (((x + dx + w) % w) + ((y + dy + h) % h) * w) * 4
+							newData[d    ] = data[s    ]
+							newData[d + 1] = data[s + 1]
+							newData[d + 2] = data[s + 2]
+							newData[d + 3] = data[s + 3]
+						} else {
+							var ox = dx + ((dy > 0 ? 1 : 0) ^ (flipY | 0))
+							var oy = dy > 0 ? 1 : 0
+							for(var g = 0; g < 4; g++) {
+								var gx = -(1 - (g & 1))               // [-1, 0, -1, 0]
+								var gy = -(1 - ((g >> 1) & 1))        // [-1, -1, 0, 0]
+								var s = (((x + ox + gx + w) % w) + ((y + oy + gy + h) % h) * w) * 4
+								newData[d + g] = data[s + (3 - g)]
+							}
+						}
+					}
+				}
+				return newData
+			},
 			getPixelAdress : function(self, x, y) {
 				var sx = self.sx
 				var sy = self.sy
@@ -1204,6 +1284,22 @@ geoPixelApp = {
 			getRowCount : function(self) { return self.h },
 			getRowLength : function(self) { return (self.w - 1) * self.sx },
 			getRow : function(self, adr) { return Math.floor(adr / self.w) },
+			shiftDrift : 'x',
+			shiftData : function(self, data, dx, dy, flipX, flipY) {
+				var odd = ((dy % 2) + 2) % 2
+				var flip = (flipY | 0) && odd
+				var w = self.w
+				var h = self.h
+				var newData = new Array(data.length)
+				for(var y = 0; y < h ; y++) {
+					var ny = (y + dy + h) % h
+					for(var x = 0; x < w ; x++) {
+						var nx = (x + dx + flip - (odd ? (ny % 2) : 0) + w) % w
+						newData[x + y * w] = data[nx + ny * w]
+					}
+				}
+				return newData
+			},
 			getPixelAdress : function(self, x, y) {
 				var fx = x / self.sx
 				var fy = y / self.sy
@@ -1254,6 +1350,22 @@ geoPixelApp = {
 			getRowCount : function(self) { return self.h },
 			getRowLength : function(self) { return (self.w - 1) * self.sx },
 			getRow : function(self, adr) { return Math.floor(adr / self.w) },
+			shiftDrift : 'y',
+			shiftData : function(self, data, dx, dy, flipX, flipY) {
+				var odd = ((dx % 2) + 2) % 2
+				var flip = (flipX | 0) && odd
+				var w = self.w
+				var h = self.h
+				var newData = new Array(data.length)
+				for(var y = 0; y < h ; y++) {
+					for(var x = 0; x < w ; x++) {
+						var nx = (x + dx + w) % w
+						var ny = (y + dy + flip - (odd ? (nx % 2) : 0) + h) % h
+						newData[x + y * w] = data[nx + ny * w]
+					}
+				}
+				return newData
+			},
 			getPixelAdress : function(self, x, y) {
 				var fx = x / self.sx
 				var fy = y / self.sy
@@ -1272,6 +1384,8 @@ geoPixelApp = {
 	},
 	
 	init : function(self, generatorName, rot) {
+		self.shiftAccX = 0
+		self.shiftAccY = 0
 		self.layers = {}
 		self.state = deepcopy(ST_MadMatrixApp)
 		
@@ -1365,26 +1479,28 @@ geoPixelApp = {
 		}
 	},
 	shiftPixels : function(self, dx, dy) {
+		var driftGen = null
+		forIV(self.state.layers, function(i, layer) {
+			if(!driftGen && self.layers[layer.internalId]) driftGen = self.layers[layer.internalId].vertexGen
+		})
+		var flipX = 0, flipY = 0
+		if(driftGen) {
+			if(dy !== 0 && driftGen.shiftDrift === 'x') {
+				flipY = (self.shiftAccX > 0 ? 1 : 0) ^ (driftGen.shiftDriftFlipByY && dy > 0 ? 1 : 0)
+				self.shiftAccX += (1 - 2 * flipY) * 0.5 * (driftGen.shiftDriftFlipByY ? -dy : 1)
+			}
+			if(dx !== 0 && driftGen.shiftDrift === 'y') {
+				flipX = self.shiftAccY > 0 ? 1 : 0
+				self.shiftAccY += (1 - 2 * flipX) * 0.5
+			}
+		}
 		forIV(self.state.layers, function(i, layer) {
 			var intLayer = self.layers[layer.internalId]
 			var gen = intLayer.vertexGen
 			if( gen ) {
-				var chunkSize = gen.getChunkSize(gen)
-				var w = gen.w
-				var h = gen.h
-				var newData = new Array(layer.pixelData.length)	
-				for(var y = 0; y < h ; y++) {
-					for(var x = 0; x < w ; x++) {
-						//var nx = clamp(x + dx, 0, w - 1)
-						//var ny = clamp(y + dy, 0, h - 1)
-						var nx = (x + dx + w) % w
-						var ny = (y + dy + h) % h
-						for	(var i = 0; i < chunkSize ; i++) {
-							newData[(x + y * w) * chunkSize + i] = layer.pixelData[(nx + ny * w) * chunkSize + i]
-						}
-					}
-				}
-				layer.pixelData = newData
+				layer.pixelData = gen.shiftData
+					? gen.shiftData(gen, layer.pixelData, dx, dy, flipX, flipY)
+					: shiftDataGrid(gen, layer.pixelData, dx, dy)
 				self.invalidateLayer(layer.internalId)
 			}
 		})
